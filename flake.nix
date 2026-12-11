@@ -17,18 +17,18 @@
         let
           pkgs = import nixpkgs { inherit system; };
           baseUrl = "https://github.com/ahaan-shah/opentern/releases/download";
-          version = "v0.3.19";
+          version = "v0.3.20";
           release =
             {
               x86_64-linux = {
                 arch = "x86_64";
                 assetName = "opentern-x86_64-unknown-linux-gnu";
-                hash = "sha256-PqdFjFdU7Oc6aHuWTqhCdp4bEpRjPE0Rl+vlBY5veQM=";
+                hash = "sha256-cJFpJqtI3xwTMuG1HzvvwcaAZr3pjcyXp2VbfroHMAg=";
               };
               aarch64-linux = {
                 arch = "arm64";
                 assetName = "opentern-aarch64-unknown-linux-gnu";
-                hash = "sha256-z3TZr8SScyleSYjs2En6T2m8e7yKABYA0iroXRPADXs=";
+                hash = "sha256-X72SlhofQvbWzyxzb7AEISFTBnEIjjeUrODF8JefsTM=";
               };
             }
             .${system};
