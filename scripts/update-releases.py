@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the next upstream release in publication order."""
+"""Prepare upstream releases in publication order."""
 import json
 import os
 import re
@@ -46,28 +46,32 @@ def main():
     if not newer:
         print('No new releases')
         return
-    release = newer[0]
-    tag = release['tag_name']
-    if not re.fullmatch(r'v[0-9A-Za-z][0-9A-Za-z.+-]*', tag):
-        raise RuntimeError(f'Unexpected release tag: {tag!r}')
-    assets = {asset['name']: asset for asset in release['assets']}
-    for name in ASSETS:
-        asset = assets.get(name + '.tar.gz')
-        if not asset:
-            raise RuntimeError(f'{tag} is missing {name}.tar.gz')
-        output = run('nix', 'store', 'prefetch-file', '--json', asset['browser_download_url'])
-        digest = json.loads(output)['hash']
-        pattern = r'(assetName = "' + re.escape(name) + r'";\s*hash = ")[^"]+(";)'
-        contents, count = re.subn(pattern, lambda m: m.group(1) + digest + m.group(2), contents)
+    prepared = Path('prepared-releases')
+    prepared.mkdir()
+    tags = []
+    for index, release in enumerate(newer):
+        tag = release['tag_name']
+        if not re.fullmatch(r'v[0-9A-Za-z][0-9A-Za-z.+-]*', tag):
+            raise RuntimeError(f'Unexpected release tag: {tag!r}')
+        assets = {asset['name']: asset for asset in release['assets']}
+        for name in ASSETS:
+            asset = assets.get(name + '.tar.gz')
+            if not asset:
+                raise RuntimeError(f'{tag} is missing {name}.tar.gz')
+            output = run('nix', 'store', 'prefetch-file', '--json', asset['browser_download_url'])
+            digest = json.loads(output)['hash']
+            pattern = r'(assetName = "' + re.escape(name) + r'";\s*hash = ")[^"]+(";)'
+            contents, count = re.subn(pattern, lambda m: m.group(1) + digest + m.group(2), contents)
+            if count != 1:
+                raise RuntimeError(f'Could not update hash for {name}')
+        contents, count = re.subn(r'version = "[^"]+";', f'version = "{tag}";', contents, count=1)
         if count != 1:
-            raise RuntimeError(f'Could not update hash for {name}')
-    contents, count = re.subn(r'version = "[^"]+";', f'version = "{tag}";', contents, count=1)
-    if count != 1:
-        raise RuntimeError('Could not update version')
-    FLAKE.write_text(contents)
+            raise RuntimeError('Could not update version')
+        (prepared / f'{index:06d}.nix').write_text(contents)
+        tags.append(tag)
+    (prepared / 'tags.txt').write_text(''.join(tag + '\n' for tag in tags))
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-        print(f'tag={tag}', file=output)
-        print(f'more={str(len(newer) > 1).lower()}', file=output)
+        print(f'count={len(tags)}', file=output)
 
 
 if __name__ == '__main__':
