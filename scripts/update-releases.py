@@ -49,26 +49,39 @@ def main():
     prepared = Path('prepared-releases')
     prepared.mkdir()
     tags = []
-    for index, release in enumerate(newer):
+    for release in newer:
         tag = release['tag_name']
-        if not re.fullmatch(r'v[0-9A-Za-z][0-9A-Za-z.+-]*', tag):
-            raise RuntimeError(f'Unexpected release tag: {tag!r}')
+        if (not re.fullmatch(r'v[0-9A-Za-z][0-9A-Za-z.+-]*', tag)
+                or subprocess.run(['git', 'check-ref-format', f'refs/tags/{tag}'],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode):
+            print(f'Skipping unsupported release tag: {tag!r}')
+            continue
         assets = {asset['name']: asset for asset in release['assets']}
-        for name in ASSETS:
-            asset = assets.get(name + '.tar.gz')
-            if not asset:
-                raise RuntimeError(f'{tag} is missing {name}.tar.gz')
-            output = run('nix', 'store', 'prefetch-file', '--json', asset['browser_download_url'])
-            digest = json.loads(output)['hash']
-            pattern = r'(assetName = "' + re.escape(name) + r'";\s*hash = ")[^"]+(";)'
-            contents, count = re.subn(pattern, lambda m: m.group(1) + digest + m.group(2), contents)
-            if count != 1:
-                raise RuntimeError(f'Could not update hash for {name}')
-        contents, count = re.subn(r'version = "[^"]+";', f'version = "{tag}";', contents, count=1)
+        missing = [name + '.tar.gz' for name in ASSETS if name + '.tar.gz' not in assets]
+        if missing:
+            print(f'Skipping {tag}: missing {", ".join(missing)}')
+            continue
+        candidate = contents
+        try:
+            for name in ASSETS:
+                asset = assets[name + '.tar.gz']
+                output = run('nix', 'store', 'prefetch-file', '--json', asset['browser_download_url'])
+                digest = json.loads(output)['hash']
+                pattern = r'(assetName = "' + re.escape(name) + r'";\s*hash = ")[^"]+(";)'
+                candidate, count = re.subn(pattern, lambda m: m.group(1) + digest + m.group(2), candidate)
+                if count != 1:
+                    raise RuntimeError(f'Could not update hash for {name}')
+        except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError) as error:
+            print(f'Skipping {tag}: could not prefetch release assets: {error}')
+            continue
+        contents, count = re.subn(r'version = "[^"]+";', f'version = "{tag}";', candidate, count=1)
         if count != 1:
             raise RuntimeError('Could not update version')
-        (prepared / f'{index:06d}.nix').write_text(contents)
+        (prepared / f'{len(tags):06d}.nix').write_text(contents)
         tags.append(tag)
+    if not tags:
+        print('No usable releases')
+        return
     (prepared / 'tags.txt').write_text(''.join(tag + '\n' for tag in tags))
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         print(f'count={len(tags)}', file=output)
