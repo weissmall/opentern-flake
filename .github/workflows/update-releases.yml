@@ -1,0 +1,102 @@
+name: Update upstream releases
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-upstream-releases-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      count: ${{ steps.release.outputs.count }}
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.event.repository.default_branch }}
+      - id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@v31
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/update-releases.py
+      - uses: actions/upload-artifact@v7
+        if: steps.release.outputs.count != ''
+        with:
+          name: prepared-releases
+          path: prepared-releases/
+          if-no-files-found: error
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.count != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+          - runner: ubuntu-24.04-arm
+            system: aarch64-linux
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: prepared-releases
+          path: prepared-releases
+      - uses: cachix/install-nix-action@v31
+      - name: Build each release
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          for flake in prepared-releases/*.nix; do
+            cp "$flake" flake.nix
+            nix build ".#packages.${SYSTEM}.default" --no-link -L
+          done
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [prepare, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: prepared-releases
+          path: prepared-releases
+      - name: Commit and tag tested releases
+        env:
+          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          index=0
+          refs=()
+          while IFS= read -r tag; do
+            printf -v flake 'prepared-releases/%06d.nix' "$index"
+            cp "$flake" flake.nix
+            git add flake.nix
+            git commit -m "chore: update opentern to $tag"
+            git tag "$tag"
+            refs+=("refs/tags/$tag")
+            index=$((index + 1))
+          done < prepared-releases/tags.txt
+          git push --atomic origin "HEAD:refs/heads/$TARGET_BRANCH" "${refs[@]}"
