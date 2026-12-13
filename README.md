@@ -16,4 +16,30 @@ Run OpenTern with Nix flakes enabled:
 nix run github:weissmall/opentern-flake
 ```
 
+For installation, add the flake to your configuration's inputs:
+
+```nix
+inputs.opentern.url = "github:weissmall/opentern-flake";
+```
+
+Pass `inputs` to your modules through `specialArgs` for NixOS or `extraSpecialArgs` for Home Manager. Then add the package to your NixOS configuration:
+
+```nix
+{ inputs, pkgs, ... }: {
+  environment.systemPackages = [
+    inputs.opentern.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+Or add it to your Home Manager configuration:
+
+```nix
+{ inputs, pkgs, ... }: {
+  home.packages = [
+    inputs.opentern.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
 The release update workflow runs on a daily cron schedule, so packaged versions may lag behind upstream releases.
