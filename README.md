@@ -43,3 +43,7 @@ Or add it to your Home Manager configuration:
 ```
 
 The release update workflow runs on a daily cron schedule, so packaged versions may lag behind upstream releases.
+
+## Notice
+
+This flake is tested locally, so it may not yet include every dependency. If something does not work, please open an issue.
