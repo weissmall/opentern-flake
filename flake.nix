@@ -93,7 +93,7 @@
             meta = {
               description = "Open-source TradingView alternative";
               homepage = "https://github.com/ahaan-shah/opentern";
-              license = pkgs.lib.licenses.gpl3Only;
+              license = pkgs.lib.licenses.mit;
               platforms = systems;
               mainProgram = "opentern";
             };
